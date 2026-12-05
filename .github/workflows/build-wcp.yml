@@ -1,0 +1,79 @@
+name: Build Winlator WCP
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux/archlinux:base-devel
+    steps:
+      - run: pacman -Syu --needed --noconfirm git meson mingw-w64-gcc glslang python xz
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - run: make
+      - name: Package and validate WCP
+        shell: bash
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import hashlib, io, json, os, pathlib, struct, tarfile
+          version = pathlib.Path('RELEASE').read_text().strip()
+          version += '-mali-' + os.environ['GITHUB_SHA'][:8]
+          profile = dict(type='DXVK', versionName=version, versionCode=0,
+                         description='DXVK Sarek Mali development build', files=[])
+          payload = {}
+          allowed = {'d3d8.dll','d3d9.dll','d3d10.dll','d3d10_1.dll','d3d10core.dll','d3d11.dll','dxgi.dll'}
+          required = {'d3d9.dll','d3d11.dll','dxgi.dll'}
+          for arch, folder, machine in [('x64','system32',0x8664),('x32','syswow64',0x14c)]:
+              paths = {p.name.lower():p for p in pathlib.Path('build',arch).glob('*.dll')}
+              if not required <= paths.keys():
+                  raise RuntimeError(f'Missing required DLLs for {arch}')
+              for name in sorted(allowed & paths.keys()):
+                  data = paths[name].read_bytes()
+                  offset = struct.unpack_from('<I',data,60)[0]
+                  if data[:2] != b'MZ' or data[offset:offset+4] != b'PE\x00\x00' or struct.unpack_from('<H',data,offset+4)[0] != machine:
+                      raise RuntimeError(f'Invalid PE architecture: {arch}/{name}')
+                  source = f'{folder}/{name}'
+                  payload[source] = data
+                  profile['files'].append(dict(source=source,target='$'+'{'+folder+'}/'+name))
+          payload['profile.json'] = json.dumps(profile,indent=2).encode()
+          payload['LICENSE'] = pathlib.Path('LICENSE').read_bytes()
+          output = pathlib.Path('output',f'dxvk-sarek-{version}.wcp')
+          with tarfile.open(output,'w:xz',format=tarfile.USTAR_FORMAT) as tar:
+              for name,data in sorted(payload.items()):
+                  info = tarfile.TarInfo(name)
+                  info.size = len(data)
+                  tar.addfile(info,io.BytesIO(data))
+          with tarfile.open(output,'r:xz') as tar:
+              assert set(tar.getnames()) == set(payload)
+              for name,data in payload.items():
+                  assert tar.extractfile(name).read() == data
+          pathlib.Path(str(output)+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: winlator-wcp
+          path: output/
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: winlator-wcp
+          path: output
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --prerelease --title "$GITHUB_REF_NAME WCP" --notes "Experimental build; device validation required."
+          gh release upload "$GITHUB_REF_NAME" output/* -R "$GITHUB_REPOSITORY" --clobber
