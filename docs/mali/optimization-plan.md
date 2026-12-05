@@ -1,6 +1,6 @@
 # Mali optimization engineering plan
 
-Status: proposed work, not implemented or benchmarked. Baseline: DXVK-Sarek 1.14.1; Android/Winlator; Mali-G57 and newer; reference G615 MC2, Arm r44. Preserve Vulkan 1.1 baseline and non-Mali behavior. Paths below were checked against the repository tree; specific function-level changes require inspection before implementation.
+Status: implementation is in progress. Device benchmarks are pending. Baseline: DXVK-Sarek 1.14.1; Android/Winlator; Mali-G57 and newer; reference G615 MC2, Arm r44. Preserve Vulkan 1.1 baseline and non-Mali behavior. Paths below were checked against the repository tree; specific function-level changes require inspection before implementation.
 
 ## 1. Hardware model and limits
 
@@ -10,7 +10,7 @@ Use vendor ID 0x13B5 together with driver properties (where available), enabled 
 
 ## 2. Work register
 
-Priority P0 = instrumentation/correctness; P1 = first optimization wave; P2 = advanced after evidence; P3 = research. Risk L/M/H describes regression risk. All changes are proposals and must have a baseline test. VK11 means feasible without raising Vulkan 1.1 minimum, not that all optional features are guaranteed.
+Priority P0 = instrumentation/correctness; P1 = first optimization wave; P2 = advanced after evidence; P3 = research. Risk L/M/H describes regression risk. The register lists implementation targets. See the implementation status below before selecting work. VK11 means feasible without raising Vulkan 1.1 minimum, not that all optional features are guaranteed.
 
 | ID | Priority / risk | Optimization and implementation hypothesis | Primary code area | Gate / acceptance |
 |---|---|---|---|---|
@@ -87,6 +87,13 @@ Core 1.1 path: conventional render passes, attachment load/store, legacy barrier
 - Phase C: R04–R08, B04–B05, M04/M06/M07, T02–T03, S01–S08, C03–C05 after profiling.
 - Phase D: high-risk architectural research (remaining P3 items) only with supporting hardware evidence.
 - Each patch must state observed bottleneck, preconditions, fallback, affected files, test coverage, measurements and rollback. Separate correctness fixes from tuning. Build and upload WCP via existing workflow; tagged builds are prereleases until validated.
+
+### Implementation status
+
+- Graphics state (R01, C02): skip redundant state updates and keep the CPU framebuffer description across command buffers. Pending target changes still rebuild it. Existing deferred full clears already use attachment load operations when the active framebuffer and writable aspects allow it (R02, R03).
+- Diagnostics (D01–D03, T01): the HUD counts internal render passes, reasons for ending active drawing passes, descriptor updates and backend staging bytes. Adapter logs report driver identity, reported heap budgets where available and exposed BC1–BC7 optimal-tiling format features. These format flags describe the Vulkan stack, which can include emulation.
+- Staging and submission (M01, S05): reuse staging chunks after ownership ends, skip identical buffer and sampler bindings, and handle failed submissions and unusable descriptor pools.
+- Next changes to rendering should use a running D3D9/D3D11 reference and Mali traces. Check partial clears, depth/stencil, aliases and readback before changing attachment layouts or combining passes. Select work on barriers, resolves, transient attachments, shader precision, memory policies and BCn transcode based on the measured bottleneck.
 
 ## 7. Scope boundaries
 

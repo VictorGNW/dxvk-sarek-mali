@@ -1,6 +1,8 @@
 #include <cstring>
 #include <unordered_set>
 
+#include "../vulkan/vulkan_names.h"
+
 #include "dxvk_adapter.h"
 #include "dxvk_device.h"
 #include "dxvk_instance.h"
@@ -568,12 +570,28 @@ namespace dxvk {
       VK_VERSION_MINOR(deviceInfo.apiVersion), ".",
       VK_VERSION_PATCH(deviceInfo.apiVersion)));
 
+    const auto& driver = m_deviceInfo.khrDeviceDriverProperties;
+    Logger::info(str::format("  Vendor and device IDs: ", std::hex, deviceInfo.vendorID, ':', deviceInfo.deviceID));
+
+    if (driver.driverID)
+      Logger::info(str::format("  Driver ID: ", uint32_t(driver.driverID),
+        " (", driver.driverName, ") ", driver.driverInfo));
+
+    DxvkAdapterMemoryInfo heapInfo = { };
+
+    if (m_hasMemoryBudget)
+      heapInfo = this->getMemoryHeapInfo();
+
     for (uint32_t i = 0; i < memoryInfo.memoryHeapCount; i++) {
       constexpr VkDeviceSize mib = 1024 * 1024;
 
       Logger::info(str::format("  Memory Heap[", i, "]: "));
       Logger::info(str::format("    Size: ", memoryInfo.memoryHeaps[i].size / mib, " MiB"));
       Logger::info(str::format("    Flags: ", "0x", std::hex, memoryInfo.memoryHeaps[i].flags));
+
+      if (i < heapInfo.heapCount)
+        Logger::info(str::format("    Driver budget: ", heapInfo.heaps[i].memoryBudget / mib,
+          " MiB, usage: ", heapInfo.heaps[i].memoryAllocated / mib, " MiB"));
 
       for (uint32_t j = 0; j < memoryInfo.memoryTypeCount; j++) {
         if (memoryInfo.memoryTypes[j].heapIndex == i) {
@@ -582,6 +600,20 @@ namespace dxvk {
             "Property Flags = ", "0x", std::hex, memoryInfo.memoryTypes[j].propertyFlags));
         }
       }
+    }
+
+    Logger::info(str::format("  textureCompressionBC supported: ",
+      m_deviceFeatures.core.features.textureCompressionBC != VK_FALSE));
+
+    // The BC1 through BC7 VkFormat values are contiguous, including their
+    // sRGB, signed and HDR variants. Report what the Vulkan stack exposes.
+    for (uint32_t value = VK_FORMAT_BC1_RGB_UNORM_BLOCK; value <= VK_FORMAT_BC7_SRGB_BLOCK; value++) {
+      VkFormat format = VkFormat(value);
+      VkFormatFeatureFlags features = this->formatProperties(format).optimalTilingFeatures;
+      Logger::info(str::format("    ", format,
+        ": sampled=", bool(features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT),
+        " transfer-src=", bool(features & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT),
+        " transfer-dst=", bool(features & VK_FORMAT_FEATURE_TRANSFER_DST_BIT)));
     }
   }
 

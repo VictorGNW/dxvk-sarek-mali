@@ -9,6 +9,16 @@ namespace dxvk {
     m_vki           (device->instance()->vki()),
     m_cmdBuffersUsed(0),
     m_descriptorPoolTracker(device) {
+    try {
+      this->createCommandObjects();
+    } catch (...) {
+      this->destroyCommandObjects();
+      throw;
+    }
+  }
+
+
+  void DxvkCommandList::createCommandObjects() {
     const auto& graphicsQueue = m_device->queues().graphics;
     const auto& transferQueue = m_device->queues().transfer;
 
@@ -17,8 +27,10 @@ namespace dxvk {
     fenceInfo.pNext = nullptr;
     fenceInfo.flags = 0;
     
-    if (m_vkd->vkCreateFence(m_vkd->device(), &fenceInfo, nullptr, &m_fence) != VK_SUCCESS)
+    VkFence fence = VK_NULL_HANDLE;
+    if (m_vkd->vkCreateFence(m_vkd->device(), &fenceInfo, nullptr, &fence) != VK_SUCCESS)
       throw DxvkError("DxvkCommandList: Failed to create fence");
+    m_fence = fence;
     
     VkCommandPoolCreateInfo poolInfo;
     poolInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -26,14 +38,17 @@ namespace dxvk {
     poolInfo.flags            = 0;
     poolInfo.queueFamilyIndex = graphicsQueue.queueFamily;
     
-    if (m_vkd->vkCreateCommandPool(m_vkd->device(), &poolInfo, nullptr, &m_graphicsPool) != VK_SUCCESS)
+    VkCommandPool pool = VK_NULL_HANDLE;
+    if (m_vkd->vkCreateCommandPool(m_vkd->device(), &poolInfo, nullptr, &pool) != VK_SUCCESS)
       throw DxvkError("DxvkCommandList: Failed to create graphics command pool");
+    m_graphicsPool = pool;
     
     if (m_device->hasDedicatedTransferQueue()) {
       poolInfo.queueFamilyIndex = transferQueue.queueFamily;
 
-      if (m_vkd->vkCreateCommandPool(m_vkd->device(), &poolInfo, nullptr, &m_transferPool) != VK_SUCCESS)
+      if (m_vkd->vkCreateCommandPool(m_vkd->device(), &poolInfo, nullptr, &pool) != VK_SUCCESS)
         throw DxvkError("DxvkCommandList: Failed to create transfer command pool");
+      m_transferPool = pool;
     }
     
     VkCommandBufferAllocateInfo cmdInfoGfx;
@@ -61,15 +76,21 @@ namespace dxvk {
       semInfo.pNext = nullptr;
       semInfo.flags = 0;
 
-      if (m_vkd->vkCreateSemaphore(m_vkd->device(), &semInfo, nullptr, &m_sdmaSemaphore) != VK_SUCCESS)
+      VkSemaphore semaphore = VK_NULL_HANDLE;
+      if (m_vkd->vkCreateSemaphore(m_vkd->device(), &semInfo, nullptr, &semaphore) != VK_SUCCESS)
         throw DxvkError("DxvkCommandList: Failed to create semaphore");
+      m_sdmaSemaphore = semaphore;
     }
   }
   
   
   DxvkCommandList::~DxvkCommandList() {
     this->reset();
+    this->destroyCommandObjects();
+  }
 
+
+  void DxvkCommandList::destroyCommandObjects() {
     m_vkd->vkDestroySemaphore(m_vkd->device(), m_sdmaSemaphore, nullptr);
     
     m_vkd->vkDestroyCommandPool(m_vkd->device(), m_graphicsPool, nullptr);

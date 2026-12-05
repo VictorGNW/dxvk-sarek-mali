@@ -793,12 +793,15 @@ namespace dxvk {
     }
 
   private:
-    
+
+    void createCommandObjects();
+    void destroyCommandObjects();
+
     DxvkDevice*         m_device;
     Rc<vk::DeviceFn>    m_vkd;
     Rc<vk::InstanceFn>  m_vki;
     
-    VkFence             m_fence;
+    VkFence             m_fence = VK_NULL_HANDLE;
     
     VkCommandPool       m_graphicsPool = VK_NULL_HANDLE;
     VkCommandPool       m_transferPool = VK_NULL_HANDLE;

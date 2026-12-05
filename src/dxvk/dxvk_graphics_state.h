@@ -41,6 +41,12 @@ namespace dxvk {
       return m_patchVertexCount;
     }
 
+    bool operator ==(const DxvkIaInfo& other) const {
+      return m_primitiveTopology == other.m_primitiveTopology
+          && m_primitiveRestart == other.m_primitiveRestart
+          && m_patchVertexCount == other.m_patchVertexCount;
+    }
+
   private:
 
     uint16_t m_primitiveTopology      : 4;
@@ -134,6 +140,13 @@ namespace dxvk {
       return result;
     }
 
+    bool operator ==(const DxvkIlAttribute& other) const {
+      return m_location == other.m_location
+          && m_binding == other.m_binding
+          && m_format == other.m_format
+          && m_offset == other.m_offset;
+    }
+
   private:
 
     uint32_t m_location               : 5;
@@ -193,6 +206,12 @@ namespace dxvk {
 
     void setStride(uint32_t stride) {
       m_stride = stride;
+    }
+
+    bool matchesLayout(const DxvkIlBinding& other) const {
+      return m_binding == other.m_binding
+          && m_inputRate == other.m_inputRate
+          && m_divisor == other.m_divisor;
     }
 
   private:
@@ -272,6 +291,17 @@ namespace dxvk {
       m_viewportCount = viewportCount;
     }
 
+    bool operator ==(const DxvkRsInfo& other) const {
+      return m_depthClipEnable == other.m_depthClipEnable
+          && m_depthBiasEnable == other.m_depthBiasEnable
+          && m_polygonMode == other.m_polygonMode
+          && m_cullMode == other.m_cullMode
+          && m_frontFace == other.m_frontFace
+          && m_viewportCount == other.m_viewportCount
+          && m_sampleCount == other.m_sampleCount
+          && m_conservativeMode == other.m_conservativeMode;
+    }
+
   private:
 
     uint32_t m_depthClipEnable        : 1;
@@ -322,6 +352,12 @@ namespace dxvk {
 
     void setSampleCount(VkSampleCountFlags sampleCount) {
       m_sampleCount = uint16_t(sampleCount);
+    }
+
+    bool operator ==(const DxvkMsInfo& other) const {
+      return m_sampleCount == other.m_sampleCount
+          && m_enableAlphaToCoverage == other.m_enableAlphaToCoverage
+          && m_sampleMask == other.m_sampleMask;
     }
 
   private:
@@ -383,6 +419,14 @@ namespace dxvk {
       m_enableDepthBoundsTest = VkBool32(enableDepthBoundsTest);
     }
 
+    bool operator ==(const DxvkDsInfo& other) const {
+      return m_enableDepthTest == other.m_enableDepthTest
+          && m_enableDepthWrite == other.m_enableDepthWrite
+          && m_enableDepthBoundsTest == other.m_enableDepthBoundsTest
+          && m_enableStencilTest == other.m_enableStencilTest
+          && m_depthCompareOp == other.m_depthCompareOp;
+    }
+
   private:
 
     uint16_t m_enableDepthTest        : 1;
@@ -428,6 +472,15 @@ namespace dxvk {
       return result;
     }
 
+    bool operator ==(const DxvkDsStencilOp& other) const {
+      return m_failOp == other.m_failOp
+          && m_passOp == other.m_passOp
+          && m_depthFailOp == other.m_depthFailOp
+          && m_compareOp == other.m_compareOp
+          && m_compareMask == other.m_compareMask
+          && m_writeMask == other.m_writeMask;
+    }
+
   private:
 
     uint32_t m_failOp                 : 3;
@@ -466,6 +519,11 @@ namespace dxvk {
 
     VkLogicOp logicOp() const {
       return VkLogicOp(m_logicOp);
+    }
+
+    bool operator ==(const DxvkOmInfo& other) const {
+      return m_enableLogicOp == other.m_enableLogicOp
+          && m_logicOp == other.m_logicOp;
     }
 
   private:
@@ -551,6 +609,17 @@ namespace dxvk {
       result.alphaBlendOp        = VkBlendOp(m_alphaBlendOp);
       result.colorWriteMask      = VkColorComponentFlags(m_colorWriteMask);
       return result;
+    }
+
+    bool operator ==(const DxvkOmAttachmentBlend& other) const {
+      return m_blendEnable == other.m_blendEnable
+          && m_srcColorBlendFactor == other.m_srcColorBlendFactor
+          && m_dstColorBlendFactor == other.m_dstColorBlendFactor
+          && m_colorBlendOp == other.m_colorBlendOp
+          && m_srcAlphaBlendFactor == other.m_srcAlphaBlendFactor
+          && m_dstAlphaBlendFactor == other.m_dstAlphaBlendFactor
+          && m_alphaBlendOp == other.m_alphaBlendOp
+          && m_colorWriteMask == other.m_colorWriteMask;
     }
 
   private:

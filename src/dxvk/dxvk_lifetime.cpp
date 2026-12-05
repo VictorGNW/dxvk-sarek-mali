@@ -21,6 +21,7 @@ namespace dxvk {
       this->notify();
 
     m_resources.clear();
+    m_notified = false;
   }
   
 }

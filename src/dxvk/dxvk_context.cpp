@@ -26,6 +26,7 @@ namespace dxvk {
     // Init framebuffer info with default render pass in case
     // the app does not explicitly bind any render targets
     m_state.om.framebufferInfo = makeFramebufferInfo(m_state.om.renderTargets);
+    m_flags.set(DxvkContextFlag::GpDirtyFramebuffer);
   }
 
 
@@ -47,6 +48,8 @@ namespace dxvk {
     m_gpActivePipeline = VK_NULL_HANDLE;
     m_cpActivePipeline = VK_NULL_HANDLE;
 
+    // The framebuffer description and attachment layouts belong to the
+    // context. Keep any pending target change across command buffers.
     // The current state of the internal command buffer is
     // undefined, so we have to bind and set up everything
     // before any draw or dispatch command is recorded.
@@ -55,7 +58,6 @@ namespace dxvk {
       DxvkContextFlag::GpXfbActive);
 
     m_flags.set(
-      DxvkContextFlag::GpDirtyFramebuffer,
       DxvkContextFlag::GpDirtyPipeline,
       DxvkContextFlag::GpDirtyPipelineState,
       DxvkContextFlag::GpDirtyResources,
@@ -2330,28 +2332,36 @@ namespace dxvk {
           uint32_t            viewportCount,
     const VkViewport*         viewports,
     const VkRect2D*           scissorRects) {
-    if (m_state.gp.state.rs.viewportCount() != viewportCount) {
+    bool dirty = m_state.gp.state.rs.viewportCount() != viewportCount;
+
+    if (dirty) {
       m_state.gp.state.rs.setViewportCount(viewportCount);
       m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
     }
 
     for (uint32_t i = 0; i < viewportCount; i++) {
-      m_state.vp.viewports[i]    = viewports[i];
-      m_state.vp.scissorRects[i] = scissorRects[i];
+      VkViewport viewport = viewports[i];
+      VkRect2D scissor = scissorRects[i];
 
-      // Vulkan viewports are not allowed to have a width or
-      // height of zero, so we fall back to a dummy viewport
-      // and instead set an empty scissor rect, which is legal.
-      if (viewports[i].width == 0.0f || viewports[i].height == 0.0f) {
-        m_state.vp.viewports[i] = VkViewport {
-          0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
-        m_state.vp.scissorRects[i] = VkRect2D {
-          VkOffset2D { 0, 0 },
-          VkExtent2D { 0, 0 } };
+      // Use a dummy viewport and empty scissor for zero-sized viewports.
+      if (viewport.width == 0.0f || viewport.height == 0.0f) {
+        viewport = VkViewport { 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+        scissor = VkRect2D { VkOffset2D { 0, 0 }, VkExtent2D { 0, 0 } };
+      }
+
+      auto& oldViewport = m_state.vp.viewports[i];
+      auto& oldScissor = m_state.vp.scissorRects[i];
+
+      if (std::memcmp(&viewport, &oldViewport, sizeof(viewport))
+       || std::memcmp(&scissor, &oldScissor, sizeof(scissor))) {
+        oldViewport = viewport;
+        oldScissor = scissor;
+        dirty = true;
       }
     }
 
-    m_flags.set(DxvkContextFlag::GpDirtyViewport);
+    if (dirty)
+      m_flags.set(DxvkContextFlag::GpDirtyViewport);
   }
 
 
@@ -2397,11 +2407,15 @@ namespace dxvk {
 
 
   void DxvkContext::setInputAssemblyState(const DxvkInputAssemblyState& ia) {
-    m_state.gp.state.ia = DxvkIaInfo(
+    DxvkIaInfo state(
       ia.primitiveTopology,
       ia.primitiveRestart,
       ia.patchVertexCount);
 
+    if (m_state.gp.state.ia == state)
+      return;
+
+    m_state.gp.state.ia = state;
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
@@ -2411,34 +2425,49 @@ namespace dxvk {
     const DxvkVertexAttribute* attributes,
           uint32_t             bindingCount,
     const DxvkVertexBinding*   bindings) {
-    m_flags.set(
-      DxvkContextFlag::GpDirtyPipelineState,
-      DxvkContextFlag::GpDirtyVertexBuffers);
+    auto& state = m_state.gp.state;
+    const uint32_t oldAttributeCount = state.il.attributeCount();
+    const uint32_t oldBindingCount = state.il.bindingCount();
+    bool dirty = attributeCount != oldAttributeCount || bindingCount != oldBindingCount;
 
     for (uint32_t i = 0; i < attributeCount; i++) {
-      m_state.gp.state.ilAttributes[i] = DxvkIlAttribute(
-        attributes[i].location, attributes[i].binding,
-        attributes[i].format,   attributes[i].offset);
+      DxvkIlAttribute attribute(attributes[i].location, attributes[i].binding,
+        attributes[i].format, attributes[i].offset);
+
+      if (!(state.ilAttributes[i] == attribute)) {
+        state.ilAttributes[i] = attribute;
+        dirty = true;
+      }
     }
 
-    for (uint32_t i = attributeCount; i < m_state.gp.state.il.attributeCount(); i++)
-      m_state.gp.state.ilAttributes[i] = DxvkIlAttribute();
+    for (uint32_t i = attributeCount; i < oldAttributeCount; i++)
+      state.ilAttributes[i] = DxvkIlAttribute();
 
     for (uint32_t i = 0; i < bindingCount; i++) {
-      m_state.gp.state.ilBindings[i] = DxvkIlBinding(
-        bindings[i].binding, 0, bindings[i].inputRate,
+      DxvkIlBinding binding(bindings[i].binding, 0, bindings[i].inputRate,
         bindings[i].fetchRate);
+
+      // Strides are derived from vertex buffer state when selecting a pipeline.
+      if (!state.ilBindings[i].matchesLayout(binding)) {
+        state.ilBindings[i] = binding;
+        dirty = true;
+      }
     }
 
-    for (uint32_t i = bindingCount; i < m_state.gp.state.il.bindingCount(); i++)
-      m_state.gp.state.ilBindings[i] = DxvkIlBinding();
+    for (uint32_t i = bindingCount; i < oldBindingCount; i++)
+      state.ilBindings[i] = DxvkIlBinding();
 
-    m_state.gp.state.il = DxvkIlInfo(attributeCount, bindingCount);
+    if (dirty) {
+      state.il = DxvkIlInfo(attributeCount, bindingCount);
+      m_flags.set(
+        DxvkContextFlag::GpDirtyPipelineState,
+        DxvkContextFlag::GpDirtyVertexBuffers);
+    }
   }
 
 
   void DxvkContext::setRasterizerState(const DxvkRasterizerState& rs) {
-    m_state.gp.state.rs = DxvkRsInfo(
+    DxvkRsInfo state(
       rs.depthClipEnable,
       rs.depthBiasEnable,
       rs.polygonMode,
@@ -2448,40 +2477,61 @@ namespace dxvk {
       rs.sampleCount,
       rs.conservativeMode);
 
+    if (m_state.gp.state.rs == state)
+      return;
+
+    m_state.gp.state.rs = state;
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
 
   void DxvkContext::setMultisampleState(const DxvkMultisampleState& ms) {
-    m_state.gp.state.ms = DxvkMsInfo(
+    DxvkMsInfo state(
       m_state.gp.state.ms.sampleCount(),
       ms.sampleMask,
       ms.enableAlphaToCoverage);
 
+    if (m_state.gp.state.ms == state)
+      return;
+
+    m_state.gp.state.ms = state;
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
 
   void DxvkContext::setDepthStencilState(const DxvkDepthStencilState& ds) {
-    m_state.gp.state.ds = DxvkDsInfo(
+    DxvkDsInfo state(
       ds.enableDepthTest,
       ds.enableDepthWrite,
       m_state.gp.state.ds.enableDepthBoundsTest(),
       ds.enableStencilTest,
       ds.depthCompareOp);
 
-    m_state.gp.state.dsFront = DxvkDsStencilOp(ds.stencilOpFront);
-    m_state.gp.state.dsBack  = DxvkDsStencilOp(ds.stencilOpBack);
+    DxvkDsStencilOp front(ds.stencilOpFront);
+    DxvkDsStencilOp back(ds.stencilOpBack);
+
+    if (m_state.gp.state.ds == state
+     && m_state.gp.state.dsFront == front
+     && m_state.gp.state.dsBack == back)
+      return;
+
+    m_state.gp.state.ds = state;
+    m_state.gp.state.dsFront = front;
+    m_state.gp.state.dsBack = back;
 
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
 
   void DxvkContext::setLogicOpState(const DxvkLogicOpState& lo) {
-    m_state.gp.state.om = DxvkOmInfo(
+    DxvkOmInfo state(
       lo.enableLogicOp,
       lo.logicOp);
 
+    if (m_state.gp.state.om == state)
+      return;
+
+    m_state.gp.state.om = state;
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
@@ -2489,7 +2539,7 @@ namespace dxvk {
   void DxvkContext::setBlendMode(
           uint32_t            attachment,
     const DxvkBlendMode&      blendMode) {
-    m_state.gp.state.omBlend[attachment] = DxvkOmAttachmentBlend(
+    DxvkOmAttachmentBlend state(
       blendMode.enableBlending,
       blendMode.colorSrcFactor,
       blendMode.colorDstFactor,
@@ -2499,6 +2549,10 @@ namespace dxvk {
       blendMode.alphaBlendOp,
       blendMode.writeMask);
 
+    if (m_state.gp.state.omBlend[attachment] == state)
+      return;
+
+    m_state.gp.state.omBlend[attachment] = state;
     m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
   }
 
