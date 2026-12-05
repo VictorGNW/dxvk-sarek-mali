@@ -33,6 +33,8 @@ These are development targets, not a verified compatibility matrix. Individual g
 
 ## Optimization roadmap
 
+See the [Mali optimization engineering plan](docs/mali/optimization-plan.md) for the detailed hardware/software backlog, code areas, compatibility gates and validation protocol.
+
 | Area | Planned work |
 |---|---|
 | Diagnostics | Measure frame times, render-pass interruptions, submissions, allocations and synchronization stalls |
