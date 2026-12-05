@@ -254,6 +254,7 @@ namespace dxvk {
     void updateDescriptorSets(
             uint32_t                      descriptorWriteCount,
       const VkWriteDescriptorSet*         pDescriptorWrites) {
+      addStatCtr(DxvkStatCounter::CmdDescriptorUpdates, 1);
       m_vkd->vkUpdateDescriptorSets(m_vkd->device(),
         descriptorWriteCount, pDescriptorWrites,
         0, nullptr);
@@ -264,6 +265,7 @@ namespace dxvk {
             VkDescriptorSet               descriptorSet,
             VkDescriptorUpdateTemplate    descriptorTemplate,
       const void*                         data) {
+      addStatCtr(DxvkStatCounter::CmdDescriptorUpdates, 1);
       m_vkd->vkUpdateDescriptorSetWithTemplate(m_vkd->device(),
         descriptorSet, descriptorTemplate, data);
     }

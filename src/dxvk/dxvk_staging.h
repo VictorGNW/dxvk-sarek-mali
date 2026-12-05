@@ -1,7 +1,5 @@
 #pragma once
 
-#include <queue>
-
 #include "dxvk_buffer.h"
 
 namespace dxvk {
@@ -53,6 +51,7 @@ namespace dxvk {
 
     Rc<DxvkDevice>  m_device;
     Rc<DxvkBuffer>  m_buffer;
+    Rc<DxvkBuffer>  m_spare;
     VkDeviceSize    m_offset;
     VkDeviceSize    m_size;
 

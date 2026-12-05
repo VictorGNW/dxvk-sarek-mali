@@ -388,19 +388,25 @@ namespace dxvk::hud {
   void HudDrawCallStatsItem::update(dxvk::high_resolution_clock::time_point time) {
     auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(time - m_lastUpdate);
 
-    DxvkStatCounters counters = m_device->getStatCounters();
+    if (elapsed.count() < UpdateInterval)
+      return;
+
+    auto counters = m_device->getStatCounters();
     auto diffCounters = counters.diff(m_prevCounters);
+    auto frames = diffCounters.getCtr(DxvkStatCounter::QueuePresentCount);
 
-    if (elapsed.count() >= UpdateInterval) {
-      m_gpCount = diffCounters.getCtr(DxvkStatCounter::CmdDrawCalls);
-      m_cpCount = diffCounters.getCtr(DxvkStatCounter::CmdDispatchCalls);
-      m_rpCount = diffCounters.getCtr(DxvkStatCounter::CmdRenderPassCount);
-      m_pbCount = diffCounters.getCtr(DxvkStatCounter::CmdBarrierCount);
+    if (!frames)
+      return;
 
-      m_lastUpdate = time;
-    }
+    m_gpCount = diffCounters.getCtr(DxvkStatCounter::CmdDrawCalls) / frames;
+    m_cpCount = diffCounters.getCtr(DxvkStatCounter::CmdDispatchCalls) / frames;
+    m_rpCount = diffCounters.getCtr(DxvkStatCounter::CmdRenderPassCount) / frames;
+    m_pbCount = diffCounters.getCtr(DxvkStatCounter::CmdBarrierCount) / frames;
+    m_descriptorUpdates = diffCounters.getCtr(DxvkStatCounter::CmdDescriptorUpdates) / frames;
+    m_stagedUploadBytes = diffCounters.getCtr(DxvkStatCounter::CmdStagedUploadBytes) / frames;
 
     m_prevCounters = counters;
+    m_lastUpdate = time;
   }
 
 
@@ -450,6 +456,28 @@ namespace dxvk::hud {
       { position.x + 192.0f, position.y },
       { 1.0f, 1.0f, 1.0f, 1.0f },
       str::format(m_pbCount));
+
+    position.y += 20.0f;
+    renderer.drawText(16.0f,
+      { position.x, position.y },
+      { 0.25f, 0.5f, 1.0f, 1.0f },
+      "Descriptor updates:");
+
+    renderer.drawText(16.0f,
+      { position.x + 192.0f, position.y },
+      { 1.0f, 1.0f, 1.0f, 1.0f },
+      str::format(m_descriptorUpdates));
+
+    position.y += 20.0f;
+    renderer.drawText(16.0f,
+      { position.x, position.y },
+      { 0.25f, 0.5f, 1.0f, 1.0f },
+      "Staged upload:");
+
+    renderer.drawText(16.0f,
+      { position.x + 192.0f, position.y },
+      { 1.0f, 1.0f, 1.0f, 1.0f },
+      str::format(m_stagedUploadBytes, " B"));
 
     position.y += 8.0f;
     return position;

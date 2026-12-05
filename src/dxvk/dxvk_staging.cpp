@@ -1,3 +1,5 @@
+#include <utility>
+
 #include "dxvk_device.h"
 #include "dxvk_staging.h"
 
@@ -31,20 +33,20 @@ namespace dxvk {
     VkDeviceSize alignedSize = dxvk::align(size, align);
     VkDeviceSize alignedOffset = dxvk::align(m_offset, align);
 
-    if (2 * alignedSize > m_size) {
+    if (alignedSize > m_size / 2) {
       return DxvkBufferSlice(m_device->createBuffer(info,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
     }
 
-    if (alignedOffset + alignedSize > m_size || m_buffer == nullptr) {
-      info.size = m_size;
+    if (alignedOffset + alignedSize > m_size) {
+      this->reset();
+      alignedOffset = 0;
+    }
 
-      // Free resources first if possible, in some rare
-      // situations this may help avoid a memory allocation.
-      m_buffer = nullptr;
+    if (m_buffer == nullptr) {
+      info.size = m_size;
       m_buffer = m_device->createBuffer(info,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-      alignedOffset = 0;
     }
 
     DxvkBufferSlice slice(m_buffer, alignedOffset, size);
@@ -54,8 +56,19 @@ namespace dxvk {
 
 
   void DxvkStagingBuffer::reset() {
-    m_buffer = nullptr;
     m_offset = 0;
+
+    // Outstanding CPU slices and recorded GPU work both own references.
+    // Keep at most one spare chunk and recycle only with sole ownership.
+    if (m_buffer != nullptr && m_buffer->isUnique())
+      return;
+
+    if (m_spare != nullptr && m_spare->isUnique())
+      std::swap(m_buffer, m_spare);
+    else if (m_spare == nullptr)
+      m_spare = std::move(m_buffer);
+    else
+      m_buffer = nullptr;
   }
   
 }

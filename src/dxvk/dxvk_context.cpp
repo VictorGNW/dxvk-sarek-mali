@@ -132,6 +132,10 @@ namespace dxvk {
   void DxvkContext::bindDrawBuffers(
     const DxvkBufferSlice&      argBuffer,
     const DxvkBufferSlice&      cntBuffer) {
+    if (m_state.id.argBuffer.matches(argBuffer)
+     && m_state.id.cntBuffer.matches(cntBuffer))
+      return;
+
     m_state.id.argBuffer = argBuffer;
     m_state.id.cntBuffer = cntBuffer;
 
@@ -142,6 +146,9 @@ namespace dxvk {
   void DxvkContext::bindIndexBuffer(
     const DxvkBufferSlice&      buffer,
           VkIndexType           indexType) {
+    if (m_state.vi.indexBuffer.matches(buffer) && m_state.vi.indexType == indexType)
+      return;
+
     if (!m_state.vi.indexBuffer.matchesBuffer(buffer))
       m_vbTracked.clr(MaxNumVertexBindings);
 
@@ -155,6 +162,9 @@ namespace dxvk {
   void DxvkContext::bindResourceBuffer(
           uint32_t              slot,
     const DxvkBufferSlice&      buffer) {
+    if (m_rc[slot].bufferSlice.matches(buffer))
+      return;
+
     bool needsUpdate = !m_rc[slot].bufferSlice.matchesBuffer(buffer);
 
     if (likely(needsUpdate))
@@ -196,6 +206,9 @@ namespace dxvk {
   void DxvkContext::bindResourceSampler(
           uint32_t              slot,
     const Rc<DxvkSampler>&      sampler) {
+    if (m_rc[slot].sampler == sampler)
+      return;
+
     m_rc[slot].sampler = sampler;
     m_rcTracked.clr(slot);
 
@@ -220,6 +233,9 @@ namespace dxvk {
       default: return;
     }
 
+    if (*shaderStage == shader)
+      return;
+
     *shaderStage = shader;
 
     if (stage == VK_SHADER_STAGE_COMPUTE_BIT) {
@@ -240,6 +256,10 @@ namespace dxvk {
           uint32_t              binding,
     const DxvkBufferSlice&      buffer,
           uint32_t              stride) {
+    if (m_state.vi.vertexBuffers[binding].matches(buffer)
+     && m_state.vi.vertexStrides[binding] == stride)
+      return;
+
     if (!m_state.vi.vertexBuffers[binding].matchesBuffer(buffer))
       m_vbTracked.clr(binding);
 
@@ -2223,6 +2243,7 @@ namespace dxvk {
     auto stagingSlice = m_staging.alloc(CACHE_LINE_SIZE, bufferSlice.length);
     auto stagingHandle = stagingSlice.getSliceHandle();
     std::memcpy(stagingHandle.mapPtr, data, bufferSlice.length);
+    m_cmd->addStatCtr(DxvkStatCounter::CmdStagedUploadBytes, stagingSlice.length());
 
     VkBufferCopy region;
     region.srcOffset = stagingHandle.offset;
@@ -2981,6 +3002,7 @@ namespace dxvk {
 
         util::packImageData(stagingHandle.mapPtr, layerData,
           blockCount, elementSize, rowPitch, slicePitch);
+        m_cmd->addStatCtr(DxvkStatCounter::CmdStagedUploadBytes, stagingSlice.length());
 
         auto subresource = imageSubresource;
         subresource.aspectMask = aspect;
@@ -5246,6 +5268,9 @@ namespace dxvk {
 
       m_descPool = m_device->createDescriptorPool();
       set = m_descPool->alloc(layout);
+
+      if (set == VK_NULL_HANDLE)
+        throw DxvkError("DxvkContext: Failed to allocate descriptor set from a fresh pool");
     }
 
     return set;

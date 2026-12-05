@@ -29,6 +29,12 @@ namespace dxvk {
       return --m_refCount;
     }
     
+    // The caller must hold a reference and prevent new owners from
+    // acquiring the object through any non-owning pointers.
+    bool isUnique() const {
+      return m_refCount.load(std::memory_order_acquire) == 1;
+    }
+
   private:
     
     std::atomic<uint32_t> m_refCount = { 0u };

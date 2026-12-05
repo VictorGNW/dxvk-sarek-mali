@@ -134,7 +134,7 @@ namespace dxvk {
 
     TimePoint sleepSliced(TimePoint t0, NtTimerDuration duration);
 
-    TimePoint spinUntil(TimePoint t0, NtTimerDuration duration);
+    TimePoint spinUntil(TimePoint t0, TimePoint deadline);
 
     void initialize();
 

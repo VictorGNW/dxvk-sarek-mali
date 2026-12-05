@@ -63,7 +63,9 @@ namespace dxvk {
         setTargetFrameRate(std::stod(env));
         m_envOverride = true;
       } catch (const std::invalid_argument&) {
-        // no-op
+        // Ignore an invalid override.
+      } catch (const std::out_of_range&) {
+        // Ignore an override outside the range of double.
       }
     }
 
@@ -86,8 +88,13 @@ namespace dxvk {
       m_isSoftLimit = frameRate < 0.0;
       double absRate = m_isSoftLimit ? -frameRate : frameRate;
 
-      m_targetInterval = absRate > 0.0
-        ? NtTimerDuration(int64_t(double(NtTimerDuration::period::den) / absRate))
+      // Leave room for conversion to clock ticks and the deviation arithmetic.
+      constexpr auto maxInterval = std::chrono::duration_cast<NtTimerDuration>(
+        TimePoint::duration::max() / 4);
+      double ticks = absRate > 0.0 ? double(NtTimerDuration::period::den) / absRate : 0.0;
+
+      m_targetInterval = ticks >= 1.0 && ticks < double(maxInterval.count())
+        ? NtTimerDuration(int64_t(ticks))
         : NtTimerDuration::zero();
 
       if (isEnabled() && !m_initialized)
@@ -191,7 +198,7 @@ namespace dxvk {
     switch (m_pacing) {
       case FpsLimitPacing::Sleep:   return this->sleepOnce(duration);
       case FpsLimitPacing::Sliced:  return this->sleepSliced(t0, duration);
-      case FpsLimitPacing::Spin:    return this->spinUntil(t0, duration);
+      case FpsLimitPacing::Spin:    return this->spinUntil(t0, t0 + duration);
       case FpsLimitPacing::Precise: return this->sleepPrecise(t0, duration);
     }
 
@@ -213,17 +220,11 @@ namespace dxvk {
   }
 
 
-  FpsLimiter::TimePoint FpsLimiter::spinUntil(TimePoint t0, NtTimerDuration duration) {
-    NtTimerDuration remaining = duration;
-    TimePoint t1 = t0;
+  FpsLimiter::TimePoint FpsLimiter::spinUntil(TimePoint t0, TimePoint deadline) {
+    while (t0 < deadline)
+      t0 = dxvk::high_resolution_clock::now();
 
-    while (remaining > NtTimerDuration::zero()) {
-      t1 = dxvk::high_resolution_clock::now();
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
-    }
-
-    return t1;
+    return t0;
   }
 
 
@@ -231,6 +232,7 @@ namespace dxvk {
     NtTimerDuration margin = NtTimerDuration(SliceMarginTicks);
     NtTimerDuration step   = NtTimerDuration(SliceStepTicks);
 
+    const auto deadline = t0 + duration;
     NtTimerDuration remaining = duration;
     TimePoint t1 = t0;
 
@@ -238,11 +240,10 @@ namespace dxvk {
     // sleep is corrected within this frame rather than carried into the next.
     while (remaining > margin) {
       t1 = this->sleepOnce(std::min(remaining - margin, step));
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
+      remaining = std::chrono::ceil<NtTimerDuration>(deadline - t1);
     }
 
-    return this->spinUntil(t0, remaining);
+    return this->spinUntil(t1, deadline);
   }
 
 
@@ -257,17 +258,17 @@ namespace dxvk {
     if (m_sleepGranularity != NtTimerDuration::zero())
       sleepThreshold += duration / 6;
 
+    const auto deadline = t0 + duration;
     NtTimerDuration remaining = duration;
     TimePoint t1 = t0;
 
     while (remaining > sleepThreshold) {
       t1 = this->sleepOnce(remaining - sleepThreshold);
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
+      remaining = std::chrono::ceil<NtTimerDuration>(deadline - t1);
     }
 
     // Busy-wait until we have slept long enough
-    return this->spinUntil(t0, remaining);
+    return this->spinUntil(t1, deadline);
   }
 
 

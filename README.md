@@ -114,6 +114,8 @@ DXVK_HUD=devinfo,fps,frametimes,drawcalls,submissions,memory,compiler
 DXVK_LOG_LEVEL=info
 ```
 
+The `drawcalls` HUD shows averages per present over its sampling window. Descriptor updates count Vulkan update calls. Staged upload bytes cover backend staging copies and exclude direct-mapped writes and staging done by the D3D frontends.
+
 For visual regressions, compare with `dxvk.shaderCompilationMethod = none` in dxvk.conf. Async compilation modes can introduce temporary rendering inaccuracies. `DXVK_SAREK_STRICT=1` is an optional diagnostic for missing Vulkan extensions, not a recommended gameplay setting. GPU memory counters are not equivalent to total Android process RAM usage.
 
 ## Upstream and credits
