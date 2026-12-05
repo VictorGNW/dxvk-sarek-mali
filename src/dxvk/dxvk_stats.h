@@ -14,6 +14,12 @@ namespace dxvk {
     CmdDrawCalls,             ///< Number of draw calls
     CmdDispatchCalls,         ///< Number of compute calls
     CmdRenderPassCount,       ///< Number of render passes
+    CmdPassEndFramebuffer,   ///< Active passes ended for framebuffer changes
+    CmdPassEndTransfer,      ///< Active passes ended for copies, resolves and uploads
+    CmdPassEndClear,         ///< Active passes ended for clears and discards
+    CmdPassEndSync,           ///< Active passes ended for synchronization or layout changes
+    CmdPassEndCompute,       ///< Active passes ended before compute
+    CmdPassEndSubmit,        ///< Active passes ended at command list completion
     CmdBarrierCount,          ///< Number of pipeline barriers
     CmdDescriptorUpdates,    ///< Vulkan descriptor update calls
     CmdStagedUploadBytes,     ///< Bytes copied to backend staging buffers

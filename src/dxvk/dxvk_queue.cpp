@@ -119,24 +119,58 @@ namespace dxvk {
       if (entry.status)
         entry.status->result = status;
       
-      // On success, pass it on to the queue thread
-      lock = std::unique_lock<dxvk::mutex>(m_mutex);
+      const bool hasCommands = entry.submit.cmdList != nullptr;
 
-      if (status == VK_SUCCESS) {
-        if (entry.submit.cmdList != nullptr)
-          m_finishQueue.push(std::move(entry));
-      } else if (status == VK_ERROR_DEVICE_LOST || entry.submit.cmdList != nullptr) {
+      if (status != VK_SUCCESS && (hasCommands || status == VK_ERROR_DEVICE_LOST)) {
         Logger::err(str::format("DxvkSubmissionQueue: Command submission failed: ", status));
-        m_lastError = status;
-        m_device->waitForIdle();
+
+        this->recoverFromError(status);
+
+        if (hasCommands) {
+          entry.submit.cmdList->notifyObjects();
+          entry.submit.cmdList = nullptr;
+        }
       }
+
+      lock.lock();
+
+      if (hasCommands && status == VK_SUCCESS)
+        m_finishQueue.push(std::move(entry));
+      else if (hasCommands)
+        m_pending -= 1;
 
       m_submitQueue.pop();
       m_submitCond.notify_all();
+      if (hasCommands && status != VK_SUCCESS)
+        m_finishCond.notify_all();
     }
   }
-  
-  
+
+
+  void DxvkSubmissionQueue::recoverFromError(VkResult status) {
+    std::lock_guard<dxvk::mutex> lock(m_mutexQueue);
+
+    if (m_lastError == VK_ERROR_DEVICE_LOST)
+      return;
+
+    if (status == VK_ERROR_DEVICE_LOST) {
+      m_lastError = status;
+      return;
+    }
+
+    // A transfer submission may have succeeded before graphics submission
+    // failed. The public device wait drains the submit queue, which would
+    // deadlock when called from its own submit thread.
+    const auto& vkd = m_device->vkd();
+    VkResult idleStatus = vkd->vkDeviceWaitIdle(vkd->device());
+
+    if (idleStatus != VK_SUCCESS)
+      Logger::err(str::format("DxvkSubmissionQueue: Failed to wait for idle: ", idleStatus));
+
+    m_lastError = idleStatus == VK_ERROR_DEVICE_LOST ? idleStatus : status;
+  }
+
+
   void DxvkSubmissionQueue::finishCmdLists() {
     env::setThreadName("dxvk-queue");
 
@@ -167,8 +201,7 @@ namespace dxvk {
       
       if (status != VK_SUCCESS) {
         Logger::err(str::format("DxvkSubmissionQueue: Failed to sync fence: ", status));
-        m_lastError = status;
-        m_device->waitForIdle();
+        this->recoverFromError(status);
       }
 
       // Release resources and signal events, then immediately wake
@@ -184,8 +217,10 @@ namespace dxvk {
       lock.unlock();
 
       // Free the command list and associated objects now
-      entry.submit.cmdList->reset();
-      m_device->recycleCommandList(entry.submit.cmdList);
+      if (status == VK_SUCCESS) {
+        entry.submit.cmdList->reset();
+        m_device->recycleCommandList(entry.submit.cmdList);
+      }
     }
   }
   

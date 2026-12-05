@@ -405,6 +405,14 @@ namespace dxvk::hud {
     m_descriptorUpdates = diffCounters.getCtr(DxvkStatCounter::CmdDescriptorUpdates) / frames;
     m_stagedUploadBytes = diffCounters.getCtr(DxvkStatCounter::CmdStagedUploadBytes) / frames;
 
+    m_passEnds = str::format(
+      "FB ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndFramebuffer),
+      "  Copy ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndTransfer),
+      "  Clear ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndClear),
+      "  Sync ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndSync),
+      "  CS ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndCompute),
+      "  Submit ", diffCounters.getCtr(DxvkStatCounter::CmdPassEndSubmit));
+
     m_prevCounters = counters;
     m_lastUpdate = time;
   }
@@ -445,6 +453,12 @@ namespace dxvk::hud {
       { position.x + 192.0f, position.y },
       { 1.0f, 1.0f, 1.0f, 1.0f },
       str::format(m_rpCount));
+
+    position.y += 20.0f;
+    renderer.drawText(12.0f,
+      { position.x, position.y },
+      { 1.0f, 1.0f, 1.0f, 1.0f },
+      m_passEnds);
 
     position.y += 20.0f;
     renderer.drawText(16.0f,

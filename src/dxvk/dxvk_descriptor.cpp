@@ -52,9 +52,13 @@ namespace dxvk {
   }
   
   
-  void DxvkDescriptorPool::reset() {
-    m_vkd->vkResetDescriptorPool(
-      m_vkd->device(), m_pool, 0);
+  bool DxvkDescriptorPool::reset() {
+    VkResult status = m_vkd->vkResetDescriptorPool(m_vkd->device(), m_pool, 0);
+
+    if (status != VK_SUCCESS)
+      Logger::err(str::format("DxvkDescriptorPool: Failed to reset pool: ", status));
+
+    return status == VK_SUCCESS;
   }
 
 
@@ -78,8 +82,8 @@ namespace dxvk {
   
   void DxvkDescriptorPoolTracker::reset() {
     for (const auto& pool : m_pools) {
-      pool->reset();
-      m_device->recycleDescriptorPool(pool);
+      if (pool->reset())
+        m_device->recycleDescriptorPool(pool);
     }
 
     m_pools.clear();

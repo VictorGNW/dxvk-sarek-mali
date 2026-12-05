@@ -201,6 +201,8 @@ namespace dxvk {
     VkResult submitToQueue(
       const DxvkSubmitInfo& submission);
 
+    void recoverFromError(VkResult status);
+
     void submitCmdLists();
 
     void finishCmdLists();

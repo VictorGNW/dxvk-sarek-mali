@@ -48,9 +48,10 @@ namespace dxvk {
      * \brief Resets descriptor set allocator
      * 
      * Destroys all descriptor sets and
-     * resets the Vulkan descriptor pools.
+     * resets the Vulkan descriptor pool.
+     * \returns Whether the pool can be reused
      */
-    void reset();
+    bool reset();
     
   private:
     

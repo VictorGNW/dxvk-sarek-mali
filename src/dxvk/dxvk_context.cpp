@@ -75,7 +75,7 @@ namespace dxvk {
 
 
   Rc<DxvkCommandList> DxvkContext::endRecording() {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSubmit);
     this->flushSharedImages();
 
     m_sdmaBarriers.recordCommands(m_cmd);
@@ -294,7 +294,7 @@ namespace dxvk {
     const VkComponentMapping&   srcMapping,
     const VkImageBlit&          region,
           VkFilter              filter) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(region.dstSubresource));
     this->prepareImage(m_execBarriers, srcImage, vk::makeSubresourceRange(region.srcSubresource));
 
@@ -326,7 +326,7 @@ namespace dxvk {
     const Rc<DxvkImage>&        image,
           VkImageLayout         layout) {
     if (image->info().layout != layout) {
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSync);
 
       VkImageSubresourceRange subresources = image->getAvailableSubresources();
 
@@ -370,7 +370,7 @@ namespace dxvk {
     auto bufferSlice = buffer->getSliceHandle(offset, align(length, sizeof(uint32_t)));
 
     if (!replaceBuffer) {
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndClear);
 
       if (m_execBarriers.isBufferDirty(bufferSlice, DxvkAccess::Write))
         m_execBarriers.recordCommands(m_cmd);
@@ -413,7 +413,7 @@ namespace dxvk {
           VkDeviceSize          offset,
           VkDeviceSize          length,
           VkClearColorValue     value) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndClear);
     this->unbindComputePipeline();
 
     // The view range might have been invalidated, so
@@ -508,11 +508,11 @@ namespace dxvk {
       // 3) The clear gets executed separately, in which case updateFramebuffer
       //    will indirectly emit barriers for the given render target.
       // If there is overlap, we need to explicitly transition affected attachments.
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndClear);
       this->prepareImage(m_execBarriers, imageView->image(), imageView->subresources(), false);
     } else if (!m_state.om.framebufferInfo.isWritable(attachmentIndex, clearAspects)) {
       // We cannot inline clears if the clear aspects are not writable
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndClear);
     }
 
     if (m_flags.test(DxvkContextFlag::GpRenderPassBound)) {
@@ -573,7 +573,7 @@ namespace dxvk {
     auto dstSlice = dstBuffer->getSliceHandle(dstOffset, numBytes);
 
     if (!replaceBuffer) {
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
 
       if (m_execBarriers.isBufferDirty(srcSlice, DxvkAccess::Read)
        || m_execBarriers.isBufferDirty(dstSlice, DxvkAccess::Write))
@@ -652,7 +652,7 @@ namespace dxvk {
           VkDeviceSize          srcOffset,
           VkDeviceSize          rowAlignment,
           VkDeviceSize          sliceAlignment) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(dstSubresource));
 
     auto srcSlice = srcBuffer->getSliceHandle(srcOffset, 0);
@@ -718,7 +718,7 @@ namespace dxvk {
           VkImageSubresourceLayers srcSubresource,
           VkOffset3D            srcOffset,
           VkExtent3D            extent) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
 
     if (this->copyImageClear(dstImage, dstSubresource, dstOffset, extent, srcImage, srcSubresource))
       return;
@@ -824,7 +824,7 @@ namespace dxvk {
           VkImageSubresourceLayers srcSubresource,
           VkOffset3D            srcOffset,
           VkExtent3D            srcExtent) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, srcImage, vk::makeSubresourceRange(srcSubresource));
 
     auto dstSlice = dstBuffer->getSliceHandle(dstOffset, 0);
@@ -886,7 +886,7 @@ namespace dxvk {
           VkOffset2D            srcOffset,
           VkExtent2D            srcExtent,
           VkFormat              format) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, srcImage, vk::makeSubresourceRange(srcSubresource));
 
     this->unbindComputePipeline();
@@ -1004,7 +1004,7 @@ namespace dxvk {
           VkExtent3D            srcSize,
           VkExtent3D            extent,
           VkDeviceSize          elementSize) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->unbindComputePipeline();
 
     auto dstBufferSlice = dstBuffer->getSliceHandle(dstBufferOffset, elementSize * util::flattenImageExtent(dstSize));
@@ -1168,7 +1168,7 @@ namespace dxvk {
           VkOffset2D            srcOffset,
           VkExtent2D            srcExtent,
           VkFormat              format) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(dstSubresource));
 
     this->unbindComputePipeline();
@@ -1359,7 +1359,7 @@ namespace dxvk {
     // discarding those. Also, force reinitialization even if the image is bound
     // as a render target, which may have niche use cases for depth buffers.
     if (viewUsage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndClear);
       this->deferDiscard(imageView, discardAspects);
     }
   }
@@ -1685,7 +1685,7 @@ namespace dxvk {
     if (imageView->info().numLevels <= 1)
       return;
 
-    this->spillRenderPass(false);
+    this->spillRenderPass(false, DxvkStatCounter::CmdPassEndTransfer);
 
     m_execBarriers.recordCommands(m_cmd);
 
@@ -1844,7 +1844,7 @@ namespace dxvk {
     const Rc<DxvkImage>&            srcImage,
     const VkImageResolve&           region,
           VkFormat                  format) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(region.dstSubresource));
     this->prepareImage(m_execBarriers, srcImage, vk::makeSubresourceRange(region.srcSubresource));
 
@@ -1877,7 +1877,7 @@ namespace dxvk {
     const VkImageResolve&           region,
           VkResolveModeFlagBitsKHR  depthMode,
           VkResolveModeFlagBitsKHR  stencilMode) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
     this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(region.dstSubresource));
     this->prepareImage(m_execBarriers, srcImage, vk::makeSubresourceRange(region.srcSubresource));
 
@@ -1931,7 +1931,7 @@ namespace dxvk {
     const VkImageSubresourceRange&  dstSubresources,
           VkImageLayout             srcLayout,
           VkImageLayout             dstLayout) {
-    this->spillRenderPass(false);
+    this->spillRenderPass(false, DxvkStatCounter::CmdPassEndSync);
 
     if (srcLayout != dstLayout) {
       m_execBarriers.recordCommands(m_cmd);
@@ -2099,7 +2099,7 @@ namespace dxvk {
 
         return;
       } else if (entry.imageView->checkSubresourceOverlap(imageView)) {
-        this->spillRenderPass(false);
+        this->spillRenderPass(false, DxvkStatCounter::CmdPassEndClear);
         break;
       }
     }
@@ -2118,7 +2118,7 @@ namespace dxvk {
         entry.clearAspects &= ~discardAspects;
         return;
       } else if (entry.imageView->checkSubresourceOverlap(imageView)) {
-        this->spillRenderPass(false);
+        this->spillRenderPass(false, DxvkStatCounter::CmdPassEndClear);
         break;
       }
     }
@@ -2166,7 +2166,7 @@ namespace dxvk {
     auto bufferSlice = buffer->getSliceHandle(offset, size);
 
     if (!replaceBuffer) {
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndTransfer);
 
       if (m_execBarriers.isBufferDirty(bufferSlice, DxvkAccess::Write))
         m_execBarriers.recordCommands(m_cmd);
@@ -2527,7 +2527,7 @@ namespace dxvk {
 
 
   void DxvkContext::signalGpuEvent(const Rc<DxvkGpuEvent>& event) {
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSync);
 
     DxvkGpuEventHandle handle = m_common->eventPool().allocEvent();
 
@@ -2546,7 +2546,7 @@ namespace dxvk {
     // The resources in the std::vectors above are called-out
     // explicitly in the API for barrier and tracking purposes
     // since they're being used bindlessly.
-    this->spillRenderPass(true);
+    this->spillRenderPass(true, DxvkStatCounter::CmdPassEndCompute);
 
     VkPipelineStageFlags srcStages = 0;
     VkAccessFlags srcAccess = 0;
@@ -3039,7 +3039,7 @@ namespace dxvk {
       attachmentIndex = -1;
 
     if (attachmentIndex < 0) {
-      this->spillRenderPass(false);
+      this->spillRenderPass(false, DxvkStatCounter::CmdPassEndClear);
 
       if (m_execBarriers.isImageDirty(
           imageView->image(),
@@ -3124,7 +3124,7 @@ namespace dxvk {
           VkOffset3D            offset,
           VkExtent3D            extent,
           VkClearValue          value) {
-    this->spillRenderPass(false);
+    this->spillRenderPass(false, DxvkStatCounter::CmdPassEndClear);
     this->unbindComputePipeline();
 
     if (m_execBarriers.isImageDirty(
@@ -3906,7 +3906,7 @@ namespace dxvk {
   }
 
 
-  void DxvkContext::spillRenderPass(bool suspend) {
+  void DxvkContext::spillRenderPass(bool suspend, DxvkStatCounter reason) {
     // Meta operations bind their own pipelines straight onto the command
     // list without going through updateGraphicsPipelineState, which would
     // leave the tracked handles naming a pipeline that is no longer bound.
@@ -3921,6 +3921,7 @@ namespace dxvk {
 
     if (m_flags.test(DxvkContextFlag::GpRenderPassBound)) {
       m_flags.clr(DxvkContextFlag::GpRenderPassBound);
+      m_cmd->addStatCtr(reason, 1);
 
       this->pauseTransformFeedback();
 
@@ -3983,7 +3984,6 @@ namespace dxvk {
       m_cmd->trackResource<DxvkAccess::Write>(framebufferInfo.getAttachment(i).view->image());
     }
 
-    m_cmd->addStatCtr(DxvkStatCounter::CmdRenderPassCount, 1);
   }
 
 
@@ -4174,7 +4174,7 @@ namespace dxvk {
       // This is necessary because we'll only do hazard
       // tracking if the active pipeline has side effects
       if (!m_barrierControl.test(DxvkBarrierControl::IgnoreGraphicsBarriers))
-        this->spillRenderPass(true);
+        this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSync);
     }
 
     if (m_state.gp.pipeline->layout()->pushConstRange().size)
@@ -4472,7 +4472,7 @@ namespace dxvk {
     if (m_flags.test(DxvkContextFlag::GpDirtyFramebuffer)) {
       m_flags.clr(DxvkContextFlag::GpDirtyFramebuffer);
 
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndFramebuffer);
 
       DxvkFramebufferInfo fbInfo = makeFramebufferInfo(m_state.om.renderTargets);
       this->updateRenderTargetLayouts(fbInfo, m_state.om.framebufferInfo);
@@ -4643,7 +4643,7 @@ namespace dxvk {
 
     // Flush clears if there are any since they may affect the image
     if (!m_deferredClears.empty() && flushClears)
-      this->spillRenderPass(false);
+      this->spillRenderPass(false, DxvkStatCounter::CmdPassEndSync);
 
     // All images are in their default layout for suspended passes
     if (!m_flags.test(DxvkContextFlag::GpRenderPassSuspended))
@@ -4857,7 +4857,7 @@ namespace dxvk {
 
 
   bool DxvkContext::commitComputeState() {
-    this->spillRenderPass(false);
+    this->spillRenderPass(false, DxvkStatCounter::CmdPassEndCompute);
 
     if (m_flags.test(DxvkContextFlag::CpDirtyPipeline)) {
       if (unlikely(!this->updateComputePipeline()))
@@ -5191,7 +5191,7 @@ namespace dxvk {
     // and execution barriers, so we can use this to allow
     // inter-stage synchronization.
     if (requiresBarrier)
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSync);
   }
 
 
@@ -5306,7 +5306,7 @@ namespace dxvk {
     // invalidating the buffer, since otherwise we may invalidate a bound buffer.
     if ((buffer->info().usage & VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT)
      && (m_flags.test(DxvkContextFlag::GpXfbActive)))
-      this->spillRenderPass(true);
+      this->spillRenderPass(true, DxvkStatCounter::CmdPassEndSync);
 
     this->invalidateBuffer(buffer, buffer->allocSlice());
     return true;

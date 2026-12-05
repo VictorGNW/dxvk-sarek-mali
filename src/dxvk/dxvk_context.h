@@ -1207,7 +1207,7 @@ namespace dxvk {
     void flushSharedImages();
 
     void startRenderPass();
-    void spillRenderPass(bool suspend);
+    void spillRenderPass(bool suspend, DxvkStatCounter reason);
 
     void renderPassBindFramebuffer(
       const DxvkFramebufferInfo&  framebufferInfo,

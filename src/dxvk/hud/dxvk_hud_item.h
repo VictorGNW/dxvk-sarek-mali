@@ -301,6 +301,7 @@ namespace dxvk::hud {
     uint64_t          m_gpCount = 0;
     uint64_t          m_cpCount = 0;
     uint64_t          m_rpCount = 0;
+    std::string       m_passEnds;
     uint64_t          m_pbCount = 0;
     uint64_t          m_descriptorUpdates = 0;
     uint64_t          m_stagedUploadBytes = 0;

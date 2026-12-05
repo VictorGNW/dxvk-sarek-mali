@@ -306,6 +306,7 @@ namespace dxvk {
     void cmdBeginRenderPass(
       const VkRenderPassBeginInfo*  pRenderPassBegin,
             VkSubpassContents       contents) {
+      addStatCtr(DxvkStatCounter::CmdRenderPassCount, 1);
       m_vkd->vkCmdBeginRenderPass(m_execBuffer,
         pRenderPassBegin, contents);
     }
